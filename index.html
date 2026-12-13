@@ -972,6 +972,113 @@
     .hidden { display: none !important; }
     .print-only { display: none; }
 
+    /* Home Screen / standalone cheat sheet: iOS standalone apps cannot
+       open Print, so the same rendered sheet is shown on screen instead.
+       The toolbar follows the app theme; the sheet itself stays
+       light and paper-like so a screenshot reads like the printed page. */
+    .cheat-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .cheat-overlay-bar {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--card);
+      border-bottom: 2px solid var(--ink);
+    }
+    .cheat-overlay-bar h2 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 1.1rem;
+    }
+    .cheat-overlay-body {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 12px 12px 24px;
+    }
+    .cheat-overlay-note {
+      margin: 0 0 12px;
+      color: var(--ink-2);
+      font-size: 0.9rem;
+    }
+    .cheat-sheet-screen {
+      padding: 16px;
+      background: #fff;
+      color: #000;
+      border: 1px solid #888;
+    }
+    .cheat-sheet-screen h1 {
+      font-family: var(--font-serif);
+      font-size: 1.35rem;
+      line-height: 1.25;
+      margin: 0 0 6px;
+    }
+    .cheat-sheet-screen .print-meta {
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #000;
+    }
+    .cheat-sheet-screen .print-scenarios {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .cheat-sheet-screen .print-sc-box {
+      border: 1px solid #666;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+    }
+    .cheat-table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .cheat-sheet-screen .print-table {
+      width: 100%;
+      min-width: 600px;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .cheat-sheet-screen .print-table th,
+    .cheat-sheet-screen .print-table td {
+      border: 1px solid #888;
+      padding: 6px 7px;
+      text-align: left;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .cheat-sheet-screen .print-table th { background: #eee; font-weight: 700; }
+    .cheat-sheet-screen .print-table td.num,
+    .cheat-sheet-screen .print-table th.num {
+      text-align: right;
+      font-family: var(--font-mono);
+      white-space: nowrap;
+    }
+    .cheat-sheet-screen .print-notes {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .cheat-sheet-screen .print-trunc-note {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
     /* Print stylesheet: clean aid-only cheat sheet */
     @page {
       size: landscape;
@@ -1410,6 +1517,18 @@
 
   <!-- PRINT CHEAT SHEET -->
   <section id="printSheet" class="print-only print-sheet" aria-label="Printable crew and aid cheat sheet"></section>
+
+  <!-- STANDALONE CHEAT SHEET (Home Screen apps cannot open Print on iPhone) -->
+  <div id="cheatOverlay" class="cheat-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="cheatOverlayTitle">
+    <div class="cheat-overlay-bar">
+      <h2 id="cheatOverlayTitle">Cheat Sheet</h2>
+      <button type="button" id="cheatOverlayClose" class="btn btn-accent">Close</button>
+    </div>
+    <div class="cheat-overlay-body">
+      <p class="cheat-overlay-note">iPhone Home Screen apps can&rsquo;t open Print, so here&rsquo;s the sheet on screen &mdash; you can screenshot it here (turning the phone sideways helps with the table). To print it, open UltraPaceCalc in Safari or on your Mac; the plan saved here may not be the one that opens there, so check it first.</p>
+      <div id="cheatOverlaySheet" class="cheat-sheet-screen"></div>
+    </div>
+  </div>
 
   <!-- PURE CORE LOGIC (NO DOM ACCESS) -->
   <script id="upc-core">
@@ -3685,9 +3804,56 @@
       renderOutputs();
     });
 
+    // iOS Home Screen (standalone) apps silently ignore window.print(),
+    // so there the button shows the same rendered sheet on screen instead.
+    // In a normal browser nothing changes: render, then print.
+    function isStandaloneApp() {
+      return window.navigator.standalone === true ||
+        (typeof window.matchMedia === 'function' &&
+          window.matchMedia('(display-mode: standalone)').matches);
+    }
+    function openCheatOverlay() {
+      const sheet = $('cheatOverlaySheet');
+      sheet.innerHTML = $('printSheet').innerHTML;
+      // Let the wide table scroll sideways on its own, not the whole sheet.
+      const table = sheet.querySelector('.print-table');
+      if (table) {
+        const wrap = document.createElement('div');
+        wrap.className = 'cheat-table-wrap';
+        table.parentNode.insertBefore(wrap, table);
+        wrap.appendChild(table);
+      }
+      const overlay = $('cheatOverlay');
+      overlay.classList.remove('hidden');
+      overlay.scrollTop = 0;
+      document.body.style.overflow = 'hidden';
+      $('cheatOverlayClose').focus();
+    }
+    function closeCheatOverlay() {
+      const overlay = $('cheatOverlay');
+      if (overlay.classList.contains('hidden')) return;
+      overlay.classList.add('hidden');
+      document.body.style.overflow = '';
+      $('printBtn').focus();
+    }
+    $('cheatOverlayClose').addEventListener('click', closeCheatOverlay);
+    document.addEventListener('keydown', (e) => {
+      if ($('cheatOverlay').classList.contains('hidden')) return;
+      if (e.key === 'Escape') closeCheatOverlay();
+      // Close is the only control in the overlay; keep Tab on it.
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        $('cheatOverlayClose').focus();
+      }
+    });
+
     $('printBtn').addEventListener('click', () => {
       renderPrintSheet();
-      window.print();
+      if (isStandaloneApp()) {
+        openCheatOverlay();
+      } else {
+        window.print();
+      }
     });
 
     document.querySelectorAll('[data-preset]').forEach((btn) => {
