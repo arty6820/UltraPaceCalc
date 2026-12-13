@@ -401,6 +401,36 @@
 
     textarea { min-height: 68px; resize: vertical; }
 
+    /* iOS Safari sizes native time controls by their intrinsic content and
+       can ignore width:100%, so Start/Sunrise/Sunset spilled out of their
+       grid columns on iPhone (tested 2026-12-13) even with min-width:0 and
+       minmax(0, 1fr). Dropping the native appearance makes them honour the
+       box above; tapping still opens the system time picker. Scoped to iOS
+       so desktop keeps its native picker indicator. */
+    input[type="time"] {
+      display: block;
+      max-width: 100%;
+      margin: 0;
+    }
+
+    @supports (-webkit-touch-callout: none) {
+      input[type="time"] {
+        -webkit-appearance: none;
+        appearance: none;
+      }
+
+      input[type="time"]::-webkit-date-and-time-value {
+        min-width: 0;
+        margin: 0;
+        text-align: left;
+      }
+
+      input[type="time"]::-webkit-datetime-edit {
+        min-width: 0;
+        padding: 0;
+      }
+    }
+
     .scenario-pct-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -486,12 +516,18 @@
       display: grid;
       grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.85fr) minmax(0, 0.75fr) minmax(0, 1fr) auto;
       gap: 6px;
-      align-items: end;
+      /* Top, not end: only the cutoff cell has a clock-preview line under
+         its input, so bottom alignment lifted the cutoff box above the
+         Name/At/Rest inputs. Labels are one line, so inputs now line up. */
+      align-items: start;
       padding: 8px;
       background: var(--paper);
       border: 1px solid var(--rule);
       border-radius: 5px;
     }
+
+    /* Offset by the one-line label above the other inputs. */
+    .station-row .st-remove-wrap { padding-top: 19px; }
 
     .station-row > div,
     .segment-adv-row > div {
@@ -514,7 +550,7 @@
       .segment-adv-row {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
-      .station-row .st-remove-wrap { grid-column: 1 / -1; justify-self: end; }
+      .station-row .st-remove-wrap { grid-column: 1 / -1; justify-self: end; padding-top: 0; }
       .segment-adv-row > :first-child,
       .segment-adv-row > :last-child {
         grid-column: 1 / -1;
