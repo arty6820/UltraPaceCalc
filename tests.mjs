@@ -581,5 +581,66 @@ test('parsePlan accepts an invalid INACTIVE mode; partialCounts "false" string i
   assert.equal(UPC.parsePlan(JSON.stringify(raw)).state.timed.partialCounts, true);
 });
 
+
+test('cheat sheet PDF: long distance plan is complete, paginated, valid xref', () => {
+  const s = UPC.defaultState();
+  const d = s.distance;
+  d.name = 'Café (North) \\ Ridge — Big Test';
+  d.distance = 200; d.cutoffSec = 72 * 3600; d.basePaceSec = 900; d.fadePct = 15;
+  d.stations = Array.from({ length: 36 }, (_, i) => ({
+    id: 'a' + i,
+    name: i === 0 ? 'FIRSTAID Café (Creek) \\ Very Long Aid Station Name'
+      : i === 35 ? 'LASTAID Zebra Summit' : 'Aid ' + (i + 1),
+    at: (i + 1) * 5.4, restMin: 5, cutoffSec: i % 3 === 0 ? (i + 1) * 7000 : null,
+    gain: 800, loss: 600, overridePaceSec: null,
+    note: i % 3 === 0 ? 'Crew: hot soup, dry socks, headlamp batteries, check feet.' : ''
+  }));
+  d.notes = 'STARTNOTES ' + 'Keep eating early. '.repeat(30) + 'ENDNOTES';
+  const r = UPC.cheatSheetPDF(s, 'b');
+  assert.equal(r.ok, true);
+  assert.ok(r.pageCount > 1);
+  const text = Buffer.from(r.bytes).toString('latin1');
+  assert.ok(text.startsWith('%PDF-1.4'));
+  assert.ok(text.trimEnd().endsWith('%%EOF'));
+  for (const needle of ['FIRSTAID', 'LASTAID', 'Finish', 'ENDNOTES', 'Station',
+    'A Arr', 'B Arr', 'C Arr', 'Cutoff', 'B Buffer', 'Note',
+    'Page 1 of ' + r.pageCount, 'Page ' + r.pageCount + ' of ' + r.pageCount]) {
+    assert.ok(text.includes(needle), 'PDF missing ' + needle);
+  }
+  // Header repeated on every table page; parens/backslash escaped.
+  assert.ok((text.match(/\(Station\)/g) || []).length >= 2);
+  assert.ok(text.includes('\\\\'));
+  // Every xref offset points at its object.
+  const xref = text.slice(text.indexOf('xref\n'));
+  const offsets = [...xref.matchAll(/^(\d{10}) 00000 n/gm)].map((m) => Number(m[1]));
+  assert.ok(offsets.length > 4);
+  offsets.forEach((off, i) => assert.ok(text.startsWith((i + 1) + ' 0 obj', off)));
+});
+
+test('cheat sheet PDF: timed plan includes loops past the 150 print cap', () => {
+  const s = UPC.defaultState();
+  s.mode = 'timed';
+  Object.assign(s.timed, { durationSec: 48 * 3600, loopDist: 1, loopsPerStop: 4,
+    restMin: 5, basePaceSec: 660, fadePct: 10, goalDist: 200, partialCounts: true });
+  const res = UPC.computeTimed(s.timed);
+  assert.ok(res.fullLoops > 150);
+  const r = UPC.cheatSheetPDF(s, 'a');
+  assert.equal(r.ok, true);
+  assert.ok(r.pageCount > 1);
+  const text = Buffer.from(r.bytes).toString('latin1');
+  assert.ok(text.includes('(#' + res.fullLoops + ')'));
+  assert.ok(text.includes('partial'));
+  assert.equal((text.match(/\(Arrival Clock\)/g) || []).length, r.pageCount);
+});
+
+test('cheat sheet PDF: invalid plan errors plainly, no file', () => {
+  const s = UPC.defaultState();
+  s.distance.distance = 0;
+  const r = UPC.cheatSheetPDF(s, 'a');
+  assert.equal(r.ok, false);
+  assert.equal(r.bytes, null);
+  assert.ok(r.errors.length > 0);
+});
+
 console.log(`UltraPaceCalc v2 tests: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

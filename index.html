@@ -975,7 +975,8 @@
     /* Home Screen / standalone cheat sheet: iOS standalone apps cannot
        open Print, so the same rendered sheet is shown on screen instead.
        The toolbar follows the app theme; the sheet itself stays
-       light and paper-like so a screenshot reads like the printed page. */
+       light and paper-like. The preview may scroll; the shared PDF is
+       the complete, paginated sheet. */
     .cheat-overlay {
       position: fixed;
       inset: 0;
@@ -1011,6 +1012,17 @@
       margin: 0 0 12px;
       color: var(--ink-2);
       font-size: 0.9rem;
+    }
+    .cheat-overlay-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .cheat-pdf-status {
+      margin: 0 0 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
     }
     .cheat-sheet-screen {
       padding: 16px;
@@ -1522,10 +1534,14 @@
   <div id="cheatOverlay" class="cheat-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="cheatOverlayTitle">
     <div class="cheat-overlay-bar">
       <h2 id="cheatOverlayTitle">Cheat Sheet</h2>
-      <button type="button" id="cheatOverlayClose" class="btn btn-accent">Close</button>
+      <div class="cheat-overlay-actions">
+        <button type="button" id="cheatPdfBtn" class="btn btn-accent">Share / Save PDF</button>
+        <button type="button" id="cheatOverlayClose" class="btn">Close</button>
+      </div>
     </div>
     <div class="cheat-overlay-body">
-      <p class="cheat-overlay-note">iPhone Home Screen apps can&rsquo;t open Print, so here&rsquo;s the sheet on screen &mdash; you can screenshot it here (turning the phone sideways helps with the table). To print it, open UltraPaceCalc in Safari or on your Mac; the plan saved here may not be the one that opens there, so check it first.</p>
+      <p class="cheat-overlay-note">iPhone Home Screen apps can&rsquo;t open Print, so use <strong>Share / Save PDF</strong> &mdash; that PDF is the complete cheat sheet, every row and column, ready to save to Files, print, or send to your crew. The preview below may scroll; don&rsquo;t screenshot it, parts would be cut off.</p>
+      <p id="cheatPdfStatus" class="cheat-pdf-status hidden" role="status"></p>
       <div id="cheatOverlaySheet" class="cheat-sheet-screen"></div>
     </div>
   </div>
@@ -2682,6 +2698,447 @@
       return rows.map((r) => r.map(csvCell).join(',')).join('\n');
     }
 
+    // ---- Cheat sheet PDF (plain JS, no dependencies) ----
+    // iOS Home Screen apps cannot window.print(), and a screenshot cuts
+    // off a wide/long table, so the standalone app shares a real PDF
+    // built here from the same computed data as the print sheet.
+    // Standard Helvetica / Helvetica-Bold, WinAnsi encoding; the width
+    // tables are the Adobe core-font AFM widths for bytes 32..255, so
+    // wrapping is measured, not guessed. Content streams are left
+    // uncompressed (plans are small) and pure ASCII (octal escapes).
+    const PDF_WIDTHS = {
+      regular: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,556,556,556,222,556,333,1000,556,556,333,1000,667,333,1000,556,611,556,556,222,222,333,333,350,556,1000,333,1000,500,333,944,556,500,667,556,333,556,556,556,556,260,556,333,737,370,556,584,556,737,333,400,584,556,556,333,556,537,278,333,556,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500],
+      bold: [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,556,556,556,278,556,500,1000,556,556,333,1000,667,333,1000,556,611,556,556,278,278,500,500,350,556,1000,333,1000,556,333,944,556,500,667,556,333,556,556,556,556,280,556,333,737,370,556,584,556,737,333,400,584,556,556,333,611,556,278,333,556,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556]
+    };
+    // Unicode -> WinAnsi (cp1252) for the 128..159 range.
+    const PDF_WINANSI = {
+      '\u20AC': 128, '\u201A': 130, '\u0192': 131, '\u201E': 132,
+      '\u2026': 133, '\u2020': 134, '\u2021': 135, '\u02C6': 136,
+      '\u2030': 137, '\u0160': 138, '\u2039': 139, '\u0152': 140,
+      '\u017D': 142, '\u2018': 145, '\u2019': 146, '\u201C': 147,
+      '\u201D': 148, '\u2022': 149, '\u2013': 150, '\u2014': 151,
+      '\u02DC': 152, '\u2122': 153, '\u0161': 154, '\u203A': 155,
+      '\u0153': 156, '\u017E': 157, '\u0178': 159
+    };
+    const PDF_REPLACE = {
+      '\u2212': '-', '\u2010': '-', '\u2011': '-', '\u2012': '-',
+      '\u2015': '-', '\u2192': '->', '\u2190': '<-', '\u2265': '>=',
+      '\u2264': '<=', '\u2248': '~', '\u2713': 'v', '\u2714': 'v',
+      '\u2605': '*', '\u26A0': '!', '\u00A0': ' ', '\u202F': ' ',
+      '\u2009': ' ', '\u200B': '', '\uFE0F': ''
+    };
+
+    function pdfEncode(str) {
+      const bytes = [];
+      for (const ch of String(str == null ? '' : str)) {
+        const code = ch.codePointAt(0);
+        if (ch === '\r') continue;
+        if (ch === '\n' || ch === '\t') { bytes.push(32); continue; }
+        if (code >= 32 && code <= 126) { bytes.push(code); continue; }
+        if (PDF_WINANSI[ch] !== undefined) { bytes.push(PDF_WINANSI[ch]); continue; }
+        if (code === 160) { bytes.push(32); continue; }
+        if (code === 173) { bytes.push(45); continue; }
+        if (code > 160 && code <= 255) { bytes.push(code); continue; }
+        if (PDF_REPLACE[ch] !== undefined) {
+          for (const c of PDF_REPLACE[ch]) bytes.push(c.charCodeAt(0));
+          continue;
+        }
+        // Accented letters outside WinAnsi keep their base letter;
+        // anything else (emoji, CJK, ...) becomes '?' rather than
+        // corrupting the file.
+        const base = ch.normalize('NFD').replace(/[\u0300-\u036F]/g, '');
+        if (base && base !== ch && /^[\x20-\x7E]+$/.test(base)) {
+          for (const c of base) bytes.push(c.charCodeAt(0));
+        } else {
+          bytes.push(63);
+        }
+      }
+      return bytes;
+    }
+
+    function pdfTextWidth(str, bold, size) {
+      const table = bold ? PDF_WIDTHS.bold : PDF_WIDTHS.regular;
+      let units = 0;
+      for (const b of pdfEncode(str)) units += table[b - 32] || 556;
+      return units * size / 1000;
+    }
+
+    function pdfEscape(str) {
+      let out = '';
+      for (const b of pdfEncode(str)) {
+        if (b === 40 || b === 41 || b === 92) out += '\\' + String.fromCharCode(b);
+        else if (b > 126) out += '\\' + b.toString(8).padStart(3, '0');
+        else out += String.fromCharCode(b);
+      }
+      return out;
+    }
+
+    // Word wrap measured with the real font widths. A single word wider
+    // than the column is broken across lines, never clipped.
+    function pdfWrap(text, width, bold, size) {
+      const lines = [];
+      for (const para of String(text == null ? '' : text).split('\n')) {
+        const words = para.split(/\s+/).filter(Boolean);
+        if (words.length === 0) { lines.push(''); continue; }
+        let line = '';
+        for (let word of words) {
+          while (pdfTextWidth(word, bold, size) > width) {
+            if (line) { lines.push(line); line = ''; }
+            let cut = 1;
+            const chars = Array.from(word);
+            while (cut < chars.length &&
+                   pdfTextWidth(chars.slice(0, cut + 1).join(''), bold, size) <= width) cut++;
+            lines.push(chars.slice(0, cut).join(''));
+            word = chars.slice(cut).join('');
+          }
+          const trial = line ? line + ' ' + word : word;
+          if (line && pdfTextWidth(trial, bold, size) > width) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = trial;
+          }
+        }
+        if (line) lines.push(line);
+      }
+      return lines.length ? lines : [''];
+    }
+
+    function pdfNum(v, decimals) {
+      if (v == null || !Number.isFinite(v)) return '';
+      return String(Number(v.toFixed(decimals === undefined ? 2 : decimals)));
+    }
+    function pdfDist(v) { return pdfNum(v, 4); }
+    function pdfTimeStr(mins) {
+      const m = ((Math.round(mins) % 1440) + 1440) % 1440;
+      return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    }
+
+    // spec: {title, landscape, intro:[{text,bold}], columns:[{label,
+    // width,align,bold}], rows:[[cell,...]], outro:[{text,bold}]}
+    function buildCheatPDF(spec) {
+      const pageW = spec.landscape ? 792 : 612;
+      const pageH = spec.landscape ? 612 : 792;
+      const margin = 36;
+      const bottom = pageH - 42;
+      const tableW = spec.columns.reduce((s, c) => s + c.width, 0);
+      const pages = [];
+      let ops = null;
+      let y = 0; // cursor, points from the top of the page
+      const n2 = (v) => Math.round(v * 100) / 100;
+
+      function drawText(text, x, top, size, bold) {
+        if (!text) return;
+        ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + size + ' Tf 0 g ' +
+          n2(x) + ' ' + n2(pageH - top - size) + ' Td (' + pdfEscape(text) + ') Tj ET');
+      }
+      function hLine(top, x1, x2, weight) {
+        ops.push((weight || 0.5) + ' w 0.35 G ' + n2(x1) + ' ' + n2(pageH - top) +
+          ' m ' + n2(x2) + ' ' + n2(pageH - top) + ' l S');
+      }
+      function vLine(x, top, height) {
+        ops.push('0.5 w 0.35 G ' + n2(x) + ' ' + n2(pageH - top) + ' m ' +
+          n2(x) + ' ' + n2(pageH - top - height) + ' l S');
+      }
+      function newPage() {
+        ops = [];
+        pages.push(ops);
+        y = margin;
+        if (pages.length > 1) {
+          for (const line of pdfWrap(spec.title + ' (continued)', tableW, true, 11)) {
+            drawText(line, margin, y, 11, true);
+            y += 14;
+          }
+          y += 4;
+        }
+      }
+      function flowParagraphs(paras, size, lineH, onBreak) {
+        for (const para of paras) {
+          for (const line of pdfWrap(para.text, tableW, !!para.bold, size)) {
+            if (y + lineH > bottom) { newPage(); if (onBreak) onBreak(); }
+            drawText(line, margin, y, size, !!para.bold);
+            y += lineH;
+          }
+          y += 2;
+        }
+      }
+      const headLines = spec.columns.map((c) => pdfWrap(c.label, c.width - 8, true, 8.5));
+      const headH = Math.max.apply(null, headLines.map((l) => l.length)) * 10.5 + 8;
+      function drawTableHeader() {
+        ops.push('0.92 g ' + margin + ' ' + n2(pageH - y - headH) + ' ' +
+          tableW + ' ' + n2(headH) + ' re f');
+        let x = margin;
+        spec.columns.forEach((c, i) => {
+          headLines[i].forEach((line, j) => {
+            const tx = c.align === 'right'
+              ? x + c.width - 4 - pdfTextWidth(line, true, 8.5)
+              : x + 4;
+            drawText(line, tx, y + 4 + j * 10.5, 8.5, true);
+          });
+          vLine(x, y, headH);
+          x += c.width;
+        });
+        vLine(x, y, headH);
+        hLine(y, margin, margin + tableW);
+        hLine(y + headH, margin, margin + tableW);
+        y += headH;
+      }
+
+      newPage();
+      for (const line of pdfWrap(spec.title, tableW, true, 16)) {
+        drawText(line, margin, y, 16, true);
+        y += 19;
+      }
+      y += 2;
+      flowParagraphs(spec.intro, 9.5, 12, null);
+      y += 2;
+      if (y + headH + 19 > bottom) newPage();
+      hLine(y, margin, margin + tableW, 1.2);
+      y += 6;
+      drawTableHeader();
+
+      for (const row of spec.rows) {
+        const cellLines = spec.columns.map((c, i) =>
+          pdfWrap(row[i] == null ? '' : row[i], c.width - 8, !!c.bold, 9));
+        const total = Math.max.apply(null, cellLines.map((l) => l.length));
+        let done = 0;
+        while (done < total) {
+          // A row taller than the space left (long note) continues on
+          // the next page under a repeated header; nothing is dropped.
+          const fits = Math.floor((bottom - y - 8) / 11);
+          if (fits < 1) { newPage(); drawTableHeader(); continue; }
+          // Keep a normal row whole on the next page; only a row too
+          // tall for a fresh page is split.
+          if (done === 0 && total > fits && total * 11 + 8 < bottom - margin - 100) {
+            newPage(); drawTableHeader(); continue;
+          }
+          const take = Math.min(total - done, fits);
+          const rowH = take * 11 + 8;
+          let x = margin;
+          spec.columns.forEach((c, i) => {
+            cellLines[i].slice(done, done + take).forEach((line, j) => {
+              const tx = c.align === 'right'
+                ? x + c.width - 4 - pdfTextWidth(line, !!c.bold, 9)
+                : x + 4;
+              drawText(line, tx, y + 4 + j * 11, 9, !!c.bold);
+            });
+            vLine(x, y, rowH);
+            x += c.width;
+          });
+          vLine(x, y, rowH);
+          hLine(y + rowH, margin, margin + tableW);
+          y += rowH;
+          done += take;
+        }
+      }
+      if (spec.outro.length) {
+        y += 8;
+        flowParagraphs(spec.outro, 9.5, 12, null);
+      }
+      pages.forEach((pageOps, i) => {
+        const label = 'Page ' + (i + 1) + ' of ' + pages.length;
+        const w = pdfTextWidth(label, false, 8);
+        pageOps.push('BT /F1 8 Tf 0.35 g ' + margin + ' 24 Td (UltraPaceCalc) Tj ET');
+        pageOps.push('BT /F1 8 Tf 0.35 g ' + n2(pageW - margin - w) +
+          ' 24 Td (' + label + ') Tj ET');
+      });
+
+      // Assemble: catalog, page tree, two core fonts, then a page and
+      // a content stream per page. Everything is ASCII, so string
+      // length is byte length and xref offsets are exact.
+      const objects = [];
+      const pageIds = pages.map((_, i) => 5 + i * 2);
+      objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+      objects[2] = '<< /Type /Pages /Kids [' +
+        pageIds.map((id) => id + ' 0 R').join(' ') + '] /Count ' + pages.length + ' >>';
+      objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+      objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+      pages.forEach((pageOps, i) => {
+        const stream = pageOps.join('\n');
+        objects[pageIds[i]] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' +
+          pageW + ' ' + pageH + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> ' +
+          '/Contents ' + (pageIds[i] + 1) + ' 0 R >>';
+        objects[pageIds[i] + 1] = '<< /Length ' + stream.length + ' >>\nstream\n' +
+          stream + '\nendstream';
+      });
+      let pdf = '%PDF-1.4\n';
+      const offsets = [];
+      for (let id = 1; id < objects.length; id++) {
+        offsets[id] = pdf.length;
+        pdf += id + ' 0 obj\n' + objects[id] + '\nendobj\n';
+      }
+      const xrefAt = pdf.length;
+      pdf += 'xref\n0 ' + objects.length + '\n0000000000 65535 f \n';
+      for (let id = 1; id < objects.length; id++) {
+        pdf += String(offsets[id]).padStart(10, '0') + ' 00000 n \n';
+      }
+      pdf += 'trailer\n<< /Size ' + objects.length + ' /Root 1 0 R >>\n' +
+        'startxref\n' + xrefAt + '\n%%EOF\n';
+      const bytes = new Uint8Array(pdf.length);
+      for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xFF;
+      return { bytes, pageCount: pages.length };
+    }
+
+    // The complete cheat sheet as a PDF: every row and column the print
+    // sheet shows (timed mode is NOT truncated at 150 loops here).
+    function cheatSheetPDF(state, selectedScenarioKey) {
+      if (!state || typeof state !== 'object') {
+        return { ok: false, errors: ['No plan to export.'], bytes: null, pageCount: 0 };
+      }
+      const distU = state.unit === 'km' ? 'km' : 'mi';
+      const elevU = state.unit === 'km' ? 'm' : 'ft';
+      const dash = '\u2014';
+      const dot = ' \u00B7 ';
+
+      if (state.mode === 'timed') {
+        const t = state.timed;
+        const res = computeTimed(t);
+        if (!res || !res.ok) {
+          return { ok: false, errors: (res && res.errors) || ['Resolve input validation errors first.'], bytes: null, pageCount: 0 };
+        }
+        const partialTxt = res.partialDist > 0
+          ? 'Partial final loop: ' + pdfDist(res.partialDist) + ' ' + distU + ' (counts)'
+          : (t.partialCounts ? 'Partial loop counts, but none fits' : 'Full loops only (partial does not count)');
+        const goalTxt = res.goal
+          ? dot + 'Goal ' + pdfDist(res.goal.targetDist) + ' ' + distU + ': ' +
+            formatDuration(res.goal.timeSec) + ' (' + res.goal.clockArrival + '), ' +
+            (res.goal.onTime
+              ? '+' + formatDuration(res.goal.bufferSec) + ' to spare'
+              : formatDuration(-res.goal.bufferSec) + ' over the cap') +
+            (res.goal.requiredPaceSec !== null
+              ? ', required pace ' + formatPace(res.goal.requiredPaceSec, { floor: true }) + '/' + distU + ' (floored)'
+              : ', required pace impossible')
+          : '';
+        const lastTxt = res.fullLoops > 0
+          ? 'Last full loop ' + formatDuration(res.lastLoopArrivalSec) + ' (' + res.lastLoopClock + ')'
+          : 'No full loop completed';
+        const rows = res.loops.map((lp) => [
+          '#' + lp.loopNum, pdfDist(lp.cumDist), formatPace(lp.paceSec),
+          lp.clockArrival, formatDuration(lp.arrivalSec),
+          lp.restSec > 0 ? pdfNum(lp.restSec / 60, 2) + 'm' : dash
+        ]);
+        if (res.partial) {
+          rows.push([
+            '#' + res.partial.loopNum + ' (partial)', pdfDist(res.partial.cumDist),
+            formatPace(res.partial.paceSec), res.partial.clockArrival,
+            formatDuration(res.partial.endSec), dash
+          ]);
+        }
+        const built = buildCheatPDF({
+          title: (t.name || 'Timed Loop Plan') + ' ' + dash + ' Loop Cheat Sheet',
+          landscape: false,
+          intro: [
+            { text: 'Duration: ' + formatDuration(t.durationSec) + dot +
+              'Loop: ' + pdfDist(t.loopDist) + ' ' + distU + dot +
+              'Base Pace: ' + formatPace(t.basePaceSec) + '/' + distU + dot +
+              'Fade: ' + pdfNum(t.fadePct, 1) + '%' + dot +
+              'Stop: ' + pdfNum(t.restMin, 1) + 'm / ' + Math.round(t.loopsPerStop) + ' loops' + dot +
+              'Est. Total: ' + pdfDist(res.totalDist) + ' ' + distU + ' (' + res.fullLoops + ' full)' },
+            { text: lastTxt + dot + partialTxt + goalTxt }
+          ],
+          columns: [
+            { label: 'Loop', width: 100, bold: true },
+            { label: 'Cum Dist (' + distU + ')', width: 90, align: 'right' },
+            { label: 'Pace', width: 70, align: 'right' },
+            { label: 'Arrival Clock', width: 100 },
+            { label: 'Elapsed', width: 90 },
+            { label: 'Stop After', width: 90, align: 'right' }
+          ],
+          rows,
+          outro: []
+        });
+        return { ok: true, errors: [], bytes: built.bytes, pageCount: built.pageCount };
+      }
+
+      const d = state.distance;
+      const pcts = (d && d.scenarioPcts && typeof d.scenarioPcts === 'object' && !Array.isArray(d.scenarioPcts))
+        ? d.scenarioPcts : {};
+      const pctA = pcts.a === undefined ? 0 : pcts.a;
+      const pctB = pcts.b === undefined ? 8 : pcts.b;
+      const pctC = pcts.c === undefined ? 16 : pcts.c;
+      const ra = computeDistance(d, pctA);
+      const rb = computeDistance(d, pctB);
+      const rc = computeDistance(d, pctC);
+      const failed = [ra, rb, rc].find((r) => !r || !r.ok);
+      if (failed) {
+        return { ok: false, errors: (failed.errors && failed.errors.length) ? failed.errors : ['Resolve input validation errors first.'], bytes: null, pageCount: 0 };
+      }
+      const assumptionParts = [];
+      if (d.walk && d.walk.walkMin > 0 && d.walk.runMin > 0) {
+        assumptionParts.push('Walk breaks: ' + pdfNum(d.walk.runMin, 1) + 'm run / ' +
+          pdfNum(d.walk.walkMin, 1) + 'm walk @ ' + formatPace(d.walk.walkPaceSec) + '/' + distU +
+          ' (walk pace constant)');
+      }
+      if (ra.totalGain > 0 || ra.totalLoss > 0) {
+        assumptionParts.push('Vert: +' + Math.round(ra.totalGain) + ' / -' + Math.round(ra.totalLoss) +
+          ' ' + elevU + ' at ' + pdfNum(d.gainCostMinPer1000, 3) + ' min/1,000 ' + elevU +
+          ' climb, ' + pdfNum(d.lossCostMinPer1000, 3) + ' min/1,000 ' + elevU + ' descent');
+      }
+      const overrideSegs = ra.segments.filter((seg) => seg.isOverride);
+      if (overrideSegs.length > 0) {
+        assumptionParts.push('Pace overrides (exact; replace fade/vert/walk on that leg): ' +
+          overrideSegs.map((seg) => 'to ' + seg.name + ' ' + formatPace(seg.overridePaceSec) + '/' + distU).join(', '));
+      }
+      const sunrise = d.sunriseMinutes !== undefined ? d.sunriseMinutes : 360;
+      const sunset = d.sunsetMinutes !== undefined ? d.sunsetMinutes : 1200;
+      if (sunrise !== sunset) {
+        assumptionParts.push('Sunrise ' + pdfTimeStr(sunrise) + ', sunset ' +
+          pdfTimeStr(sunset) + ' (night marks)');
+      }
+      const selRes = selectedScenarioKey === 'b' ? rb : (selectedScenarioKey === 'c' ? rc : ra);
+      const selLabel = selectedScenarioKey === 'b' ? 'B' : (selectedScenarioKey === 'c' ? 'C' : 'A');
+      const scLine = (label, pct, r) => label + ' (' + pdfNum(pct, 1) + '%): Finish ' +
+        r.finishClock + ' (' + formatDuration(r.finishElapsedSec) + '), Buffer ' +
+        (r.bufferSec >= 0 ? '+' : '-') + formatDuration(Math.abs(r.bufferSec));
+      const intro = [
+        { text: 'Distance: ' + pdfDist(d.distance) + ' ' + distU + dot +
+          'Start: ' + pdfTimeStr(d.startMinutes) + dot +
+          'Cutoff: ' + formatDuration(d.cutoffSec) + ' (' + ra.cutoffClock + ')' + dot +
+          'Base Pace: ' + formatPace(d.basePaceSec) + '/' + distU + dot +
+          'Fade: ' + pdfNum(d.fadePct, 1) + '%' + dot +
+          'Aid Rest: ' + pdfNum(ra.totalRestSec / 60, 2) + 'm' }
+      ];
+      if (assumptionParts.length) {
+        intro.push({ text: 'Also assumed: ' + assumptionParts.join(dot) });
+      }
+      intro.push({ text: scLine('A Target', pctA, ra) + '   |   ' +
+        scLine('B Conservative', pctB, rb) + '   |   ' + scLine('C Tough Day', pctC, rc), bold: true });
+      const rows = ra.segments.map((sa, idx) => {
+        const sb = rb.segments[idx] || sa;
+        const sc = rc.segments[idx] || sa;
+        const ss = selRes.segments[idx] || sa;
+        return [
+          sa.name + (sa.arrivalDark ? ' (Night)' : ''),
+          pdfDist(sa.endDist),
+          sa.arrivalClock, sb.arrivalClock, sc.arrivalClock,
+          sa.cutoffClock || dash,
+          ss.bufferSec == null ? dash
+            : ((ss.bufferSec >= 0 ? '+' : '-') + formatDuration(Math.abs(ss.bufferSec))),
+          sa.restMin > 0 ? pdfNum(sa.restMin, 1) + 'm' : dash,
+          sa.note || ''
+        ];
+      });
+      const built = buildCheatPDF({
+        title: (d.name || 'Distance Race Plan') + ' ' + dash + ' Crew & Aid Cheat Sheet',
+        landscape: true,
+        intro,
+        columns: [
+          { label: 'Station', width: 168, bold: true },
+          { label: 'Dist (' + distU + ')', width: 56, align: 'right' },
+          { label: 'A Arr', width: 68 },
+          { label: 'B Arr', width: 68 },
+          { label: 'C Arr', width: 68 },
+          { label: 'Cutoff', width: 68 },
+          { label: selLabel + ' Buffer', width: 72 },
+          { label: 'Rest', width: 44, align: 'right' },
+          { label: 'Note', width: 108 }
+        ],
+        rows,
+        outro: d.notes ? [{ text: 'Notes: ' + d.notes }] : []
+      });
+      return { ok: true, errors: [], bytes: built.bytes, pageCount: built.pageCount };
+    }
+
     return {
       MI_TO_KM,
       FT_TO_M,
@@ -2704,6 +3161,7 @@
       serializePlan,
       parsePlan,
       planToCSV,
+      cheatSheetPDF,
       cloneState
     };
   })();
@@ -3827,7 +4285,8 @@
       overlay.classList.remove('hidden');
       overlay.scrollTop = 0;
       document.body.style.overflow = 'hidden';
-      $('cheatOverlayClose').focus();
+      $('cheatPdfStatus').classList.add('hidden');
+      $('cheatPdfBtn').focus();
     }
     function closeCheatOverlay() {
       const overlay = $('cheatOverlay');
@@ -3840,11 +4299,43 @@
     document.addEventListener('keydown', (e) => {
       if ($('cheatOverlay').classList.contains('hidden')) return;
       if (e.key === 'Escape') closeCheatOverlay();
-      // Close is the only control in the overlay; keep Tab on it.
+      // Keep Tab between the overlay's two controls.
       if (e.key === 'Tab') {
         e.preventDefault();
-        $('cheatOverlayClose').focus();
+        const next = document.activeElement === $('cheatPdfBtn')
+          ? $('cheatOverlayClose') : $('cheatPdfBtn');
+        next.focus();
       }
+    });
+
+    // The PDF is built locally from the computed plan (nothing is sent
+    // anywhere) and handed to the iOS share sheet, where it can go to
+    // Files, AirPrint, or the crew. Without file sharing, download it.
+    $('cheatPdfBtn').addEventListener('click', async () => {
+      const status = $('cheatPdfStatus');
+      const say = (msg) => { status.textContent = msg; status.classList.remove('hidden'); };
+      const result = UPC.cheatSheetPDF(state, selectedScenarioKey);
+      if (!result.ok) {
+        say('No PDF yet: ' + result.errors.join(' '));
+        return;
+      }
+      const filename = slugName() + '-cheat-sheet.pdf';
+      const file = typeof File === 'function'
+        ? new File([result.bytes], filename, { type: 'application/pdf' })
+        : null;
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          say('PDF ready (' + result.pageCount + (result.pageCount === 1 ? ' page' : ' pages') + ', complete).');
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return; // user closed the share sheet
+          // Any other share failure falls through to a download.
+        }
+      }
+      downloadFile(filename, result.bytes, 'application/pdf');
+      say('Sharing a file is not available here, so the complete PDF was downloaded instead (' +
+        result.pageCount + (result.pageCount === 1 ? ' page' : ' pages') + ').');
     });
 
     $('printBtn').addEventListener('click', () => {
