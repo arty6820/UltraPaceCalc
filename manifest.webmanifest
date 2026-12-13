@@ -1,0 +1,30 @@
+{
+  "name": "UltraPaceCalc \u2014 Trail & Ultra Pace Planner",
+  "short_name": "UltraPaceCalc",
+  "description": "Offline-capable ultramarathon pace, cutoff, and crew cheat sheet planner for distance and timed loop races.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f2e9",
+  "theme_color": "#1f332a",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

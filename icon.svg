@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="UltraPaceCalc topographic trail icon">
+  <rect width="128" height="128" rx="24" fill="#f6f2e9"/>
+  <rect x="6" y="6" width="116" height="116" rx="19" fill="none" stroke="#1f332a" stroke-width="2.5" opacity="0.18"/>
+  <!-- Topographic contour curves -->
+  <path d="M12 88 C32 72, 48 96, 72 78 C92 64, 104 72, 116 58" fill="none" stroke="#1f332a" stroke-width="2.2" opacity="0.24"/>
+  <path d="M12 72 C36 52, 54 78, 78 58 C96 44, 108 52, 116 40" fill="none" stroke="#1f332a" stroke-width="2.2" opacity="0.34"/>
+  <path d="M16 102 C40 90, 62 108, 86 92 C100 84, 108 88, 116 80" fill="none" stroke="#1f332a" stroke-width="2" opacity="0.18"/>
+  <!-- Ridge / trail route -->
+  <path d="M24 88 L48 54 L66 66 L96 32" fill="none" stroke="#1f332a" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Aid / Summit trail blaze marker -->
+  <circle cx="96" cy="32" r="10" fill="#d9531e"/>
+  <circle cx="96" cy="32" r="4" fill="#f6f2e9"/>
+  <circle cx="24" cy="88" r="5.5" fill="#1f332a"/>
+</svg>
